@@ -222,13 +222,12 @@ def draw_profile_frame_and_ticks(ax, x_left: float, width_m: float, y_top: float
     frame_lw = 1.3
     x_right = x_left + width_m
 
-    # left, bottom only; remove right and top axis lines
     ax.plot([x_left, x_left], [y_bottom, y_top], color="black", lw=frame_lw, zorder=5)
     ax.plot([x_left, x_right], [y_bottom, y_bottom], color="black", lw=frame_lw, zorder=5)
 
     for v in [1000, 2000]:
         xg = velocity_to_chainage_x(np.array([v]), x_left, width_m)[0]
-        ax.plot([xg, xg], [y_bottom, y_top], color="0.75", lw=0.5, zorder=3)
+        ax.plot([xg, xg], [y_bottom, y_top], color="black", lw=0.45, zorder=3)
 
     for v, lab in zip(tick_values, tick_labels):
         x = velocity_to_chainage_x(np.array([v]), x_left, width_m)[0]
@@ -275,9 +274,6 @@ def create_composite_figure(
     ax.fill_between(topo["Chainage"], topo["Elevation"], PLOT_Y_MAX, color=TOPO_FILL_COLOR, zorder=0)
     ax.fill_between(topo["Chainage"], dam_on_topo, topo["Elevation"], color=BETWEEN_FILL_COLOR, zorder=0)
     ax.fill_between(topo["Chainage"], PLOT_Y_MIN, dam_on_topo, color=BELOW_DAM_FILL_COLOR, zorder=0)
-
-    ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=2.4, zorder=2, label="Topography")
-    ax.plot(dam["Chainage"], dam["Elevation"], color="black", lw=1.2, ls="--", zorder=2, label="Base of dam")
 
     plotted_vs30_rows = []
 
@@ -329,7 +325,7 @@ def create_composite_figure(
         ax.plot(chainage, surface_elev, marker="o", markersize=3.8, color="black", zorder=6)
         ax.text(chainage, surface_elev + 2.0, f"{survey_id}", ha="center", va="bottom", fontsize=9, fontweight="bold", zorder=6)
 
-        vs30_label = "Vs30: N/A" if vs30 is None else f"Vs30: {int(round(vs30))}"
+        vs30_label = "Vs30: N/A" if vs30 is None else f"Vs30: {int(round(vs30)):,}"
         ax.text(x_left + PROFILE_WIDTH_M / 2.0, profile_bottom_elev - 3.0, vs30_label, ha="center", va="top", fontsize=5.2, zorder=6)
 
         plotted_vs30_rows.append([
@@ -342,15 +338,18 @@ def create_composite_figure(
             comment,
         ])
 
+    ax.fill_between(topo["Chainage"], topo["Elevation"], PLOT_Y_MAX, color=TOPO_FILL_COLOR, zorder=7)
+    ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=2.8, zorder=8, label="Topography")
+    ax.plot(dam["Chainage"], dam["Elevation"], color="black", lw=1.2, ls="--", zorder=8, label="Base of dam")
+
     ax.set_xlim(PLOT_X_MIN, PLOT_X_MAX)
     ax.set_ylim(PLOT_Y_MIN, PLOT_Y_MAX)
     ax.set_ylabel("Elevation (m)")
+    ax.set_xlabel("Chainage (m)")
     ax.set_title(title_text, fontsize=13, pad=14)
     ax.xaxis.set_ticks_position("top")
-    ax.xaxis.set_label_position("top")
-    ax.set_xlabel("Chainage (m)")
     ax.set_xticks(np.arange(10, 95, 5))
-    ax.tick_params(axis="x", which="both", direction="out", top=True, bottom=False)
+    ax.tick_params(axis="x", which="both", direction="out", top=True, bottom=False, labeltop=True, labelbottom=False)
     ax.tick_params(axis="y", which="major", direction="out", left=True, right=True)
     ax.tick_params(axis="y", which="minor", direction="out", left=True, right=True, length=3)
     ax.yaxis.set_major_locator(MultipleLocator(10))
@@ -359,16 +358,17 @@ def create_composite_figure(
     ax.text(PLOT_X_MAX - 0.3, PLOT_Y_MIN + 1.0, "Profile x-scale: Vs (km/s)", ha="right", va="bottom", fontsize=8)
 
     legend_handles = [
-        Line2D([], [], color="black", lw=2.4, label="Topography"),
+        Line2D([], [], color="black", lw=2.8, label="Topography"),
         Line2D([], [], color="black", lw=1.2, linestyle="--", label="Base of dam"),
         Line2D([], [], color="red", lw=1.0, label="1D Vs profiles"),
         Patch(facecolor=BETWEEN_FILL_COLOR, edgecolor="none", label="Dam"),
         Patch(facecolor=BELOW_DAM_FILL_COLOR, edgecolor="none", label="Local geology"),
+        Patch(facecolor=DAM_BAND_COLOR, edgecolor="none", alpha=0.45, label="Vs30 depth range"),
     ]
-    ax.legend(handles=legend_handles, loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=5, frameon=False, fontsize=9)
+    ax.legend(handles=legend_handles, loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=3, frameon=False, fontsize=9)
 
     plt.tight_layout()
-    plt.subplots_adjust(bottom=0.16)
+    plt.subplots_adjust(bottom=0.18)
 
     png_path = output_base.with_suffix(".png")
     pdf_path = output_base.with_suffix(".pdf")
