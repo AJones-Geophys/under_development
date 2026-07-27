@@ -67,9 +67,10 @@ A4_LANDSCAPE_IN = (11.69, 8.27)
 EPS = 1e-12
 
 TOPO_FILL_COLOR = "white"
-BETWEEN_FILL_COLOR = "#FFF4B3"   # yellow = Dam
+BETWEEN_FILL_COLOR = "#FFF4B3"   # yellow = Dam foundation
 BELOW_DAM_FILL_COLOR = "#F6D3A3" # orange = local geology
 DAM_BAND_COLOR = "#BDBDBD"       # grey
+SUBPLOT_COLOR = "navy"
 
 
 def parse_sac_txt(filepath: Path) -> List[Tuple[float, float]]:
@@ -222,17 +223,17 @@ def draw_profile_frame_and_ticks(ax, x_left: float, width_m: float, y_top: float
     frame_lw = 1.3
     x_right = x_left + width_m
 
-    ax.plot([x_left, x_left], [y_bottom, y_top], color="black", lw=frame_lw, zorder=5)
-    ax.plot([x_left, x_right], [y_bottom, y_bottom], color="black", lw=frame_lw, zorder=5)
+    ax.plot([x_left, x_left], [y_bottom, y_top], color=SUBPLOT_COLOR, lw=frame_lw, zorder=5)
+    ax.plot([x_left, x_right], [y_bottom, y_bottom], color=SUBPLOT_COLOR, lw=frame_lw, zorder=5)
 
     for v in [1000, 2000]:
         xg = velocity_to_chainage_x(np.array([v]), x_left, width_m)[0]
-        ax.plot([xg, xg], [y_bottom, y_top], color="black", lw=0.45, zorder=3)
+        ax.plot([xg, xg], [y_bottom, y_top], color=SUBPLOT_COLOR, lw=0.45, ls=":", zorder=3)
 
     for v, lab in zip(tick_values, tick_labels):
         x = velocity_to_chainage_x(np.array([v]), x_left, width_m)[0]
-        ax.plot([x, x], [y_bottom, y_bottom - bottom_tick_len], color="black", lw=0.8, zorder=5)
-        ax.text(x, y_bottom - 1.3, lab, ha="center", va="top", fontsize=5.8)
+        ax.plot([x, x], [y_bottom, y_bottom - bottom_tick_len], color=SUBPLOT_COLOR, lw=0.8, zorder=5)
+        ax.text(x, y_bottom - 1.3, lab, ha="center", va="top", fontsize=5.8, color=SUBPLOT_COLOR, zorder=6)
 
 
 def create_composite_figure(
@@ -276,6 +277,7 @@ def create_composite_figure(
     ax.fill_between(topo["Chainage"], PLOT_Y_MIN, dam_on_topo, color=BELOW_DAM_FILL_COLOR, zorder=0)
 
     plotted_vs30_rows = []
+    id_annotations = []
 
     for _, row in summary.iterrows():
         filename = row["Filename"]
@@ -322,11 +324,12 @@ def create_composite_figure(
 
         draw_profile_frame_and_ticks(ax, x_left, PROFILE_WIDTH_M, surface_elev, profile_bottom_elev)
 
-        ax.plot(chainage, surface_elev, marker="o", markersize=3.8, color="black", zorder=6)
-        ax.text(chainage, surface_elev + 2.0, f"{survey_id}", ha="center", va="bottom", fontsize=9, fontweight="bold", zorder=6)
+        ax.plot(chainage, surface_elev, marker="o", markersize=3.8, color=SUBPLOT_COLOR, zorder=9)
+        id_annotations.append((chainage, surface_elev + 2.0, f"{survey_id}"))
 
         vs30_label = "Vs30: N/A" if vs30 is None else f"Vs30: {int(round(vs30)):,}"
-        ax.text(x_left + PROFILE_WIDTH_M / 2.0, profile_bottom_elev - 3.0, vs30_label, ha="center", va="top", fontsize=5.2, zorder=6)
+        ax.text(x_left + PROFILE_WIDTH_M / 2.0, profile_bottom_elev - 3.0, vs30_label,
+                ha="center", va="top", fontsize=5.2, color=SUBPLOT_COLOR, zorder=6)
 
         plotted_vs30_rows.append([
             survey_id,
@@ -342,6 +345,9 @@ def create_composite_figure(
     ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=2.8, zorder=8, label="Topography")
     ax.plot(dam["Chainage"], dam["Elevation"], color="black", lw=1.2, ls="--", zorder=8, label="Base of dam")
 
+    for chainage, y, label in id_annotations:
+        ax.text(chainage, y, label, ha="center", va="bottom", fontsize=9, fontweight="bold", color="black", zorder=10)
+
     ax.set_xlim(PLOT_X_MIN, PLOT_X_MAX)
     ax.set_ylim(PLOT_Y_MIN, PLOT_Y_MAX)
     ax.set_ylabel("Elevation (m)")
@@ -355,13 +361,11 @@ def create_composite_figure(
     ax.yaxis.set_major_locator(MultipleLocator(10))
     ax.yaxis.set_minor_locator(MultipleLocator(5))
 
-    ax.text(PLOT_X_MAX - 0.3, PLOT_Y_MIN + 1.0, "Profile x-scale: Vs (km/s)", ha="right", va="bottom", fontsize=8)
-
     legend_handles = [
         Line2D([], [], color="black", lw=2.8, label="Topography"),
         Line2D([], [], color="black", lw=1.2, linestyle="--", label="Base of dam"),
-        Line2D([], [], color="red", lw=1.0, label="1D Vs profiles"),
-        Patch(facecolor=BETWEEN_FILL_COLOR, edgecolor="none", label="Dam"),
+        Line2D([], [], color="red", lw=1.0, label="1D Vs profiles (km/s)"),
+        Patch(facecolor=BETWEEN_FILL_COLOR, edgecolor="none", label="Dam foundation"),
         Patch(facecolor=BELOW_DAM_FILL_COLOR, edgecolor="none", label="Local geology"),
         Patch(facecolor=DAM_BAND_COLOR, edgecolor="none", alpha=0.45, label="Vs30 depth range"),
     ]
