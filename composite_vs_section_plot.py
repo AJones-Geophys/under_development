@@ -49,24 +49,26 @@ from typing import List, Tuple, Optional
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 from matplotlib.ticker import MultipleLocator
 
 
 PLOT_X_MIN = 10.0
 PLOT_X_MAX = 90.0
-PLOT_Y_MIN = 175.0
+PLOT_Y_MIN = 180.0
 PLOT_Y_MAX = 265.0
-PROFILE_BOTTOM_ELEV = 185.0
 PROFILE_WIDTH_M = 3.0
 VS_MIN_MS = 0.0
 VS_MAX_MS = 3000.0
 VS30_WINDOW_M = 30.0
+PROFILE_EXTRA_BELOW_VS30_M = 5.0
 A4_LANDSCAPE_IN = (11.69, 8.27)
 EPS = 1e-12
 
 TOPO_FILL_COLOR = "white"
-BETWEEN_FILL_COLOR = "#FFF4B3"   # light yellow
-BELOW_DAM_FILL_COLOR = "#F6D3A3" # light orange
+BETWEEN_FILL_COLOR = "#FFF4B3"   # yellow = Dam
+BELOW_DAM_FILL_COLOR = "#F6D3A3" # orange = local geology
 DAM_BAND_COLOR = "#BDBDBD"       # grey
 
 
@@ -239,28 +241,28 @@ def build_step_xy_from_layers(
 def draw_profile_frame_and_ticks(ax, x_center: float, width_m: float, y_top: float, y_bottom: float) -> None:
     tick_values = [0, 1000, 2000, 3000]
     tick_labels = ["0", "1", "2", "3"]
-    tick_len = 0.9
+    bottom_tick_len = 0.9
+    frame_lw = 1.3
 
     x_left = x_center - width_m / 2.0
     x_right = x_center + width_m / 2.0
 
-    # Full frame
-    ax.plot([x_left, x_right], [y_top, y_top], color="black", lw=0.8, zorder=5)
-    ax.plot([x_left, x_right], [y_bottom, y_bottom], color="black", lw=0.8, zorder=5)
-    ax.plot([x_left, x_left], [y_bottom, y_top], color="black", lw=0.8, zorder=5)
-    ax.plot([x_right, x_right], [y_bottom, y_top], color="black", lw=0.8, zorder=5)
+    # Full frame, thicker
+    ax.plot([x_left, x_right], [y_top, y_top], color="black", lw=frame_lw, zorder=5)
+    ax.plot([x_left, x_right], [y_bottom, y_bottom], color="black", lw=frame_lw, zorder=5)
+    ax.plot([x_left, x_left], [y_bottom, y_top], color="black", lw=frame_lw, zorder=5)
+    ax.plot([x_right, x_right], [y_bottom, y_top], color="black", lw=frame_lw, zorder=5)
 
     # Thin internal grid lines at 1 and 2 km/s
     for v in [1000, 2000]:
         xg = velocity_to_chainage_x(np.array([v]), x_center, width_m)[0]
         ax.plot([xg, xg], [y_bottom, y_top], color="0.75", lw=0.5, zorder=3)
 
-    # Ticks and labels on top and bottom axes
+    # Bottom ticks/labels only. No outside ticks on top axis.
     for v, lab in zip(tick_values, tick_labels):
         x = velocity_to_chainage_x(np.array([v]), x_center, width_m)[0]
-        ax.plot([x, x], [y_top, y_top + tick_len], color="black", lw=0.8, zorder=5)
-        ax.plot([x, x], [y_bottom, y_bottom - tick_len], color="black", lw=0.8, zorder=5)
-        ax.text(x, y_bottom - 1.5, lab, ha="center", va="top", fontsize=5.8)
+        ax.plot([x, x], [y_bottom, y_bottom - bottom_tick_len], color="black", lw=0.8, zorder=5)
+        ax.text(x, y_bottom - 1.3, lab, ha="center", va="top", fontsize=5.8)
 
 
 # -----------------------------------------------------------------------------
@@ -305,8 +307,8 @@ def create_composite_figure(
     ax.fill_between(topo["Chainage"], dam_on_topo, topo["Elevation"], color=BETWEEN_FILL_COLOR, zorder=0)
     ax.fill_between(topo["Chainage"], PLOT_Y_MIN, dam_on_topo, color=BELOW_DAM_FILL_COLOR, zorder=0)
 
-    ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=1.5, zorder=2)
-    ax.plot(dam["Chainage"], dam["Elevation"], color="black", lw=1.2, ls="--", zorder=2)
+    topography_line, = ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=1.5, zorder=2, label="Topography")
+    dam_line, = ax.plot(dam["Chainage"], dam["Elevation"], color="black", lw=1.2, ls="--", zorder=2, label="Base of dam")
 
     plotted_vs30_rows = []
 
@@ -334,6 +336,9 @@ def create_composite_figure(
 
         band_top = dam_toe_elev
         band_bottom = dam_toe_elev - VS30_WINDOW_M
+        profile_bottom_elev = band_bottom - PROFILE_EXTRA_BELOW_VS30_M
+        profile_bottom_elev = max(profile_bottom_elev, PLOT_Y_MIN)
+
         x_left = chainage - PROFILE_WIDTH_M / 2.0
         x_right = chainage + PROFILE_WIDTH_M / 2.0
         ax.fill_between(
@@ -345,12 +350,12 @@ def create_composite_figure(
             zorder=1,
         )
 
-        vs_vals, elev_vals = build_step_xy_from_layers(layers, surface_elev, PROFILE_BOTTOM_ELEV)
+        vs_vals, elev_vals = build_step_xy_from_layers(layers, surface_elev, profile_bottom_elev)
         if vs_vals.size:
             plot_x = velocity_to_chainage_x(vs_vals, chainage, PROFILE_WIDTH_M)
             ax.plot(plot_x, elev_vals, color="red", lw=1.0, zorder=4)
 
-        draw_profile_frame_and_ticks(ax, chainage, PROFILE_WIDTH_M, surface_elev, PROFILE_BOTTOM_ELEV)
+        draw_profile_frame_and_ticks(ax, chainage, PROFILE_WIDTH_M, surface_elev, profile_bottom_elev)
 
         ax.plot(chainage, surface_elev, marker="o", markersize=3.8, color="black", zorder=6)
         ax.text(
@@ -364,10 +369,8 @@ def create_composite_figure(
             zorder=6,
         )
 
-        vs30_label = "Vs30: N/A"
-        if vs30 is not None:
-            vs30_label = f"Vs30: {int(round(vs30))} m/s"
-        ax.text(chainage, PROFILE_BOTTOM_ELEV - 4.0, vs30_label, ha="center", va="top", fontsize=6.0, zorder=6)
+        vs30_label = "N/A" if vs30 is None else f"{int(round(vs30))}"
+        ax.text(chainage, profile_bottom_elev - 3.0, vs30_label, ha="center", va="top", fontsize=6.2, zorder=6)
 
         plotted_vs30_rows.append([
             survey_id,
@@ -392,7 +395,23 @@ def create_composite_figure(
 
     ax.text(PLOT_X_MAX - 0.3, PLOT_Y_MIN + 1.0, "Profile x-scale: Vs (km/s)", ha="right", va="bottom", fontsize=8)
 
+    legend_handles = [
+        Line2D([], [], color="black", lw=1.5, label="Topography"),
+        Line2D([], [], color="black", lw=1.2, linestyle="--", label="Base of dam"),
+        Patch(facecolor=BETWEEN_FILL_COLOR, edgecolor="none", label="Dam"),
+        Patch(facecolor=BELOW_DAM_FILL_COLOR, edgecolor="none", label="Local geology"),
+    ]
+    ax.legend(
+        handles=legend_handles,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.08),
+        ncol=4,
+        frameon=False,
+        fontsize=9,
+    )
+
     plt.tight_layout()
+    plt.subplots_adjust(bottom=0.16)
 
     png_path = output_base.with_suffix(".png")
     pdf_path = output_base.with_suffix(".pdf")
