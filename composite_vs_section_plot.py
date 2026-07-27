@@ -42,10 +42,9 @@ from __future__ import annotations
 
 import argparse
 import csv
-import os
 import re
 from pathlib import Path
-from typing import List, Tuple, Dict, Optional
+from typing import List, Tuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -53,12 +52,12 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MultipleLocator
 
 
-PLOT_X_MIN = 0.0
-PLOT_X_MAX = 95.0
+PLOT_X_MIN = 10.0
+PLOT_X_MAX = 90.0
 PLOT_Y_MIN = 175.0
 PLOT_Y_MAX = 265.0
-PROFILE_BOTTOM_ELEV = 180.0
-PROFILE_WIDTH_M = 4.0
+PROFILE_BOTTOM_ELEV = 185.0
+PROFILE_WIDTH_M = 3.0
 VS_MIN_MS = 0.0
 VS_MAX_MS = 3000.0
 VS30_WINDOW_M = 30.0
@@ -210,7 +209,6 @@ def build_step_xy_from_layers(
     ys: List[float] = []
 
     current_depth_m = 0.0
-    current_elev_m = surface_elev_m
 
     for thickness_km, vs_km_s in layers:
         thickness_m = thickness_km * 1000.0
@@ -228,7 +226,6 @@ def build_step_xy_from_layers(
         ys.extend([top_elev, clipped_bottom])
 
         current_depth_m += thickness_m
-        current_elev_m = clipped_bottom
 
         if clipped_bottom <= bottom_elev_m + EPS:
             break
@@ -239,22 +236,31 @@ def build_step_xy_from_layers(
     return np.asarray(xs), np.asarray(ys)
 
 
-def draw_profile_ticks(ax, x_center: float, width_m: float, y_top: float, y_bottom: float) -> None:
+def draw_profile_frame_and_ticks(ax, x_center: float, width_m: float, y_top: float, y_bottom: float) -> None:
     tick_values = [0, 1000, 2000, 3000]
     tick_labels = ["0", "1", "2", "3"]
-    tick_len = 1.0
+    tick_len = 0.9
 
     x_left = x_center - width_m / 2.0
     x_right = x_center + width_m / 2.0
 
+    # Full frame
     ax.plot([x_left, x_right], [y_top, y_top], color="black", lw=0.8, zorder=5)
     ax.plot([x_left, x_right], [y_bottom, y_bottom], color="black", lw=0.8, zorder=5)
+    ax.plot([x_left, x_left], [y_bottom, y_top], color="black", lw=0.8, zorder=5)
+    ax.plot([x_right, x_right], [y_bottom, y_top], color="black", lw=0.8, zorder=5)
 
+    # Thin internal grid lines at 1 and 2 km/s
+    for v in [1000, 2000]:
+        xg = velocity_to_chainage_x(np.array([v]), x_center, width_m)[0]
+        ax.plot([xg, xg], [y_bottom, y_top], color="0.75", lw=0.5, zorder=3)
+
+    # Ticks and labels on top and bottom axes
     for v, lab in zip(tick_values, tick_labels):
         x = velocity_to_chainage_x(np.array([v]), x_center, width_m)[0]
         ax.plot([x, x], [y_top, y_top + tick_len], color="black", lw=0.8, zorder=5)
         ax.plot([x, x], [y_bottom, y_bottom - tick_len], color="black", lw=0.8, zorder=5)
-        ax.text(x, y_bottom - 1.8, lab, ha="center", va="top", fontsize=6)
+        ax.text(x, y_bottom - 1.5, lab, ha="center", va="top", fontsize=5.8)
 
 
 # -----------------------------------------------------------------------------
@@ -289,19 +295,16 @@ def create_composite_figure(
 
     fig, ax = plt.subplots(figsize=A4_LANDSCAPE_IN)
 
-    # Interpolate dam projection onto topography chainage grid so fill arrays match shape.
     dam_on_topo = np.interp(
         topo["Chainage"].to_numpy(),
         dam["Chainage"].to_numpy(),
         dam["Elevation"].to_numpy(),
     )
 
-    # Base fills
     ax.fill_between(topo["Chainage"], topo["Elevation"], PLOT_Y_MAX, color=TOPO_FILL_COLOR, zorder=0)
     ax.fill_between(topo["Chainage"], dam_on_topo, topo["Elevation"], color=BETWEEN_FILL_COLOR, zorder=0)
     ax.fill_between(topo["Chainage"], PLOT_Y_MIN, dam_on_topo, color=BELOW_DAM_FILL_COLOR, zorder=0)
 
-    # Lines
     ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=1.5, zorder=2)
     ax.plot(dam["Chainage"], dam["Elevation"], color="black", lw=1.2, ls="--", zorder=2)
 
@@ -329,34 +332,42 @@ def create_composite_figure(
         if comment:
             print("NOTE:", comment)
 
-        # Grey 30 m band relative to dam toe
         band_top = dam_toe_elev
         band_bottom = dam_toe_elev - VS30_WINDOW_M
         x_left = chainage - PROFILE_WIDTH_M / 2.0
         x_right = chainage + PROFILE_WIDTH_M / 2.0
-        ax.fill_between([x_left, x_right], [band_bottom, band_bottom], [band_top, band_top],
-                        color=DAM_BAND_COLOR, alpha=0.45, zorder=1)
+        ax.fill_between(
+            [x_left, x_right],
+            [band_bottom, band_bottom],
+            [band_top, band_top],
+            color=DAM_BAND_COLOR,
+            alpha=0.45,
+            zorder=1,
+        )
 
-        # Profile step-plot
         vs_vals, elev_vals = build_step_xy_from_layers(layers, surface_elev, PROFILE_BOTTOM_ELEV)
         if vs_vals.size:
             plot_x = velocity_to_chainage_x(vs_vals, chainage, PROFILE_WIDTH_M)
             ax.plot(plot_x, elev_vals, color="red", lw=1.0, zorder=4)
 
-        # Minimal visible profile frame: top and bottom x-axes + ticks only
-        draw_profile_ticks(ax, chainage, PROFILE_WIDTH_M, surface_elev, PROFILE_BOTTOM_ELEV)
+        draw_profile_frame_and_ticks(ax, chainage, PROFILE_WIDTH_M, surface_elev, PROFILE_BOTTOM_ELEV)
 
-        # Marker and ID label
         ax.plot(chainage, surface_elev, marker="o", markersize=3.8, color="black", zorder=6)
-        ax.text(chainage, surface_elev + 2.0, f"{survey_id}", ha="center", va="bottom",
-                fontsize=9, fontweight="bold", zorder=6)
+        ax.text(
+            chainage,
+            surface_elev + 2.0,
+            f"{survey_id}",
+            ha="center",
+            va="bottom",
+            fontsize=9,
+            fontweight="bold",
+            zorder=6,
+        )
 
-        # Vs30 label
         vs30_label = "Vs30: N/A"
         if vs30 is not None:
             vs30_label = f"Vs30: {int(round(vs30))} m/s"
-        ax.text(chainage, PROFILE_BOTTOM_ELEV - 5.0, vs30_label,
-                ha="center", va="top", fontsize=6.5, zorder=6)
+        ax.text(chainage, PROFILE_BOTTOM_ELEV - 4.0, vs30_label, ha="center", va="top", fontsize=6.0, zorder=6)
 
         plotted_vs30_rows.append([
             survey_id,
@@ -374,14 +385,12 @@ def create_composite_figure(
     ax.xaxis.set_ticks_position("top")
     ax.xaxis.set_label_position("top")
     ax.set_xlabel("Chainage (m)")
-    ax.set_xticks(np.arange(0, 100, 10))
+    ax.set_xticks(np.arange(10, 95, 5))
     ax.tick_params(axis="x", which="both", direction="out", top=True, bottom=False)
     ax.tick_params(axis="y", which="both", direction="out")
     ax.yaxis.set_major_locator(MultipleLocator(10))
 
-    # Small global velocity note
-    ax.text(PLOT_X_MAX - 0.5, PLOT_Y_MIN + 1.2, "Profile x-scale: Vs (km/s)",
-            ha="right", va="bottom", fontsize=8)
+    ax.text(PLOT_X_MAX - 0.3, PLOT_Y_MIN + 1.0, "Profile x-scale: Vs (km/s)", ha="right", va="bottom", fontsize=8)
 
     plt.tight_layout()
 
