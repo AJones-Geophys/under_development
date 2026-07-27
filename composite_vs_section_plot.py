@@ -289,10 +289,17 @@ def create_composite_figure(
 
     fig, ax = plt.subplots(figsize=A4_LANDSCAPE_IN)
 
+    # Interpolate dam projection onto topography chainage grid so fill arrays match shape.
+    dam_on_topo = np.interp(
+        topo["Chainage"].to_numpy(),
+        dam["Chainage"].to_numpy(),
+        dam["Elevation"].to_numpy(),
+    )
+
     # Base fills
     ax.fill_between(topo["Chainage"], topo["Elevation"], PLOT_Y_MAX, color=TOPO_FILL_COLOR, zorder=0)
-    ax.fill_between(topo["Chainage"], dam["Elevation"], topo["Elevation"], color=BETWEEN_FILL_COLOR, zorder=0)
-    ax.fill_between(dam["Chainage"], PLOT_Y_MIN, dam["Elevation"], color=BELOW_DAM_FILL_COLOR, zorder=0)
+    ax.fill_between(topo["Chainage"], dam_on_topo, topo["Elevation"], color=BETWEEN_FILL_COLOR, zorder=0)
+    ax.fill_between(topo["Chainage"], PLOT_Y_MIN, dam_on_topo, color=BELOW_DAM_FILL_COLOR, zorder=0)
 
     # Lines
     ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=1.5, zorder=2)
