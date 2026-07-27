@@ -72,9 +72,6 @@ BELOW_DAM_FILL_COLOR = "#F6D3A3" # orange = local geology
 DAM_BAND_COLOR = "#BDBDBD"       # grey
 
 
-# -----------------------------------------------------------------------------
-# Parsing helpers from Vs30_with_varying_depth_v2.py logic
-# -----------------------------------------------------------------------------
 def parse_sac_txt(filepath: Path) -> List[Tuple[float, float]]:
     """Extract (thickness_km, vs_km_s) from STEP3 .sac.txt model output."""
     with filepath.open("r", encoding="utf-8") as f:
@@ -95,12 +92,7 @@ def calculate_vs30_from_start_depth_km(
     start_depth_km: float,
     filename: Optional[str] = None,
 ) -> Tuple[Optional[float], str]:
-    """
-    Compute time-averaged shear-wave velocity over a 30 m window starting at
-    start_depth_km, matching Vs30_with_varying_depth_v2.py logic.
-
-    Returns (vs30_m_s or None, comment).
-    """
+    """Compute time-averaged shear-wave velocity over a 30 m window from start depth."""
     target_window_km = VS30_WINDOW_M / 1000.0
     total_time = 0.0
     accumulated_depth = 0.0
@@ -141,15 +133,11 @@ def calculate_vs30_from_start_depth_km(
             break
 
     if not used_any_layer:
-        return None, (
-            f"{filename}: Start depth {start_depth_km*1000:.1f} m is below available model depth."
-        )
+        return None, f"{filename}: Start depth {start_depth_km*1000:.1f} m is below available model depth."
 
     if accumulated_depth < target_window_km - EPS:
         if last_vs is None or last_vs <= 0:
-            return None, (
-                f"{filename}: Model too shallow to reach 30 m and no valid basal Vs available."
-            )
+            return None, f"{filename}: Model too shallow to reach 30 m and no valid basal Vs available."
 
         remaining = target_window_km - accumulated_depth
         extend_from = current_depth
@@ -167,9 +155,6 @@ def calculate_vs30_from_start_depth_km(
     return vs30, ""
 
 
-# -----------------------------------------------------------------------------
-# Data loading
-# -----------------------------------------------------------------------------
 def load_xy_csv(csv_path: Path) -> pd.DataFrame:
     df = pd.read_csv(csv_path, header=None, names=["Chainage", "Elevation"])
     df["Chainage"] = pd.to_numeric(df["Chainage"], errors="coerce")
@@ -194,11 +179,8 @@ def load_summary_csv(csv_path: Path) -> pd.DataFrame:
     return df
 
 
-# -----------------------------------------------------------------------------
-# Plotting helpers
-# -----------------------------------------------------------------------------
-def velocity_to_chainage_x(vs_m_s: np.ndarray, x_center: float, width_m: float) -> np.ndarray:
-    return x_center - width_m / 2.0 + (vs_m_s - VS_MIN_MS) / (VS_MAX_MS - VS_MIN_MS) * width_m
+def velocity_to_chainage_x(vs_m_s: np.ndarray, x_left: float, width_m: float) -> np.ndarray:
+    return x_left + (vs_m_s - VS_MIN_MS) / (VS_MAX_MS - VS_MIN_MS) * width_m
 
 
 def build_step_xy_from_layers(
@@ -206,10 +188,8 @@ def build_step_xy_from_layers(
     surface_elev_m: float,
     bottom_elev_m: float,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Return step-plot arrays in data coordinates: x=Vs(m/s), y=Elevation(m)."""
     xs: List[float] = []
     ys: List[float] = []
-
     current_depth_m = 0.0
 
     for thickness_km, vs_km_s in layers:
@@ -223,10 +203,8 @@ def build_step_xy_from_layers(
             break
 
         clipped_bottom = max(bottom_elev, bottom_elev_m)
-
         xs.extend([vs_m_s, vs_m_s])
         ys.extend([top_elev, clipped_bottom])
-
         current_depth_m += thickness_m
 
         if clipped_bottom <= bottom_elev_m + EPS:
@@ -234,46 +212,37 @@ def build_step_xy_from_layers(
 
     if len(xs) == 0:
         return np.array([]), np.array([])
-
     return np.asarray(xs), np.asarray(ys)
 
 
-def draw_profile_frame_and_ticks(ax, x_center: float, width_m: float, y_top: float, y_bottom: float) -> None:
+def draw_profile_frame_and_ticks(ax, x_left: float, width_m: float, y_top: float, y_bottom: float) -> None:
     tick_values = [0, 1000, 2000, 3000]
     tick_labels = ["0", "1", "2", "3"]
     bottom_tick_len = 0.9
     frame_lw = 1.3
+    x_right = x_left + width_m
 
-    x_left = x_center - width_m / 2.0
-    x_right = x_center + width_m / 2.0
-
-    # Full frame, thicker
-    ax.plot([x_left, x_right], [y_top, y_top], color="black", lw=frame_lw, zorder=5)
-    ax.plot([x_left, x_right], [y_bottom, y_bottom], color="black", lw=frame_lw, zorder=5)
+    # left, bottom only; remove right and top axis lines
     ax.plot([x_left, x_left], [y_bottom, y_top], color="black", lw=frame_lw, zorder=5)
-    ax.plot([x_right, x_right], [y_bottom, y_top], color="black", lw=frame_lw, zorder=5)
+    ax.plot([x_left, x_right], [y_bottom, y_bottom], color="black", lw=frame_lw, zorder=5)
 
-    # Thin internal grid lines at 1 and 2 km/s
     for v in [1000, 2000]:
-        xg = velocity_to_chainage_x(np.array([v]), x_center, width_m)[0]
+        xg = velocity_to_chainage_x(np.array([v]), x_left, width_m)[0]
         ax.plot([xg, xg], [y_bottom, y_top], color="0.75", lw=0.5, zorder=3)
 
-    # Bottom ticks/labels only. No outside ticks on top axis.
     for v, lab in zip(tick_values, tick_labels):
-        x = velocity_to_chainage_x(np.array([v]), x_center, width_m)[0]
+        x = velocity_to_chainage_x(np.array([v]), x_left, width_m)[0]
         ax.plot([x, x], [y_bottom, y_bottom - bottom_tick_len], color="black", lw=0.8, zorder=5)
         ax.text(x, y_bottom - 1.3, lab, ha="center", va="top", fontsize=5.8)
 
 
-# -----------------------------------------------------------------------------
-# Main figure
-# -----------------------------------------------------------------------------
 def create_composite_figure(
     sac_dir: Path,
     summary_csv: Path,
     topography_csv: Path,
     dam_projection_csv: Path,
     output_base: Path,
+    title_text: str,
 ) -> None:
     topo = load_xy_csv(topography_csv)
     dam = load_xy_csv(dam_projection_csv)
@@ -307,8 +276,8 @@ def create_composite_figure(
     ax.fill_between(topo["Chainage"], dam_on_topo, topo["Elevation"], color=BETWEEN_FILL_COLOR, zorder=0)
     ax.fill_between(topo["Chainage"], PLOT_Y_MIN, dam_on_topo, color=BELOW_DAM_FILL_COLOR, zorder=0)
 
-    topography_line, = ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=1.5, zorder=2, label="Topography")
-    dam_line, = ax.plot(dam["Chainage"], dam["Elevation"], color="black", lw=1.2, ls="--", zorder=2, label="Base of dam")
+    ax.plot(topo["Chainage"], topo["Elevation"], color="black", lw=2.4, zorder=2, label="Topography")
+    ax.plot(dam["Chainage"], dam["Elevation"], color="black", lw=1.2, ls="--", zorder=2, label="Base of dam")
 
     plotted_vs30_rows = []
 
@@ -336,11 +305,11 @@ def create_composite_figure(
 
         band_top = dam_toe_elev
         band_bottom = dam_toe_elev - VS30_WINDOW_M
-        profile_bottom_elev = band_bottom - PROFILE_EXTRA_BELOW_VS30_M
-        profile_bottom_elev = max(profile_bottom_elev, PLOT_Y_MIN)
+        profile_bottom_elev = max(band_bottom - PROFILE_EXTRA_BELOW_VS30_M, PLOT_Y_MIN)
 
-        x_left = chainage - PROFILE_WIDTH_M / 2.0
-        x_right = chainage + PROFILE_WIDTH_M / 2.0
+        x_left = chainage
+        x_right = x_left + PROFILE_WIDTH_M
+
         ax.fill_between(
             [x_left, x_right],
             [band_bottom, band_bottom],
@@ -352,25 +321,16 @@ def create_composite_figure(
 
         vs_vals, elev_vals = build_step_xy_from_layers(layers, surface_elev, profile_bottom_elev)
         if vs_vals.size:
-            plot_x = velocity_to_chainage_x(vs_vals, chainage, PROFILE_WIDTH_M)
+            plot_x = velocity_to_chainage_x(vs_vals, x_left, PROFILE_WIDTH_M)
             ax.plot(plot_x, elev_vals, color="red", lw=1.0, zorder=4)
 
-        draw_profile_frame_and_ticks(ax, chainage, PROFILE_WIDTH_M, surface_elev, profile_bottom_elev)
+        draw_profile_frame_and_ticks(ax, x_left, PROFILE_WIDTH_M, surface_elev, profile_bottom_elev)
 
         ax.plot(chainage, surface_elev, marker="o", markersize=3.8, color="black", zorder=6)
-        ax.text(
-            chainage,
-            surface_elev + 2.0,
-            f"{survey_id}",
-            ha="center",
-            va="bottom",
-            fontsize=9,
-            fontweight="bold",
-            zorder=6,
-        )
+        ax.text(chainage, surface_elev + 2.0, f"{survey_id}", ha="center", va="bottom", fontsize=9, fontweight="bold", zorder=6)
 
-        vs30_label = "N/A" if vs30 is None else f"{int(round(vs30))}"
-        ax.text(chainage, profile_bottom_elev - 3.0, vs30_label, ha="center", va="top", fontsize=6.2, zorder=6)
+        vs30_label = "Vs30: N/A" if vs30 is None else f"Vs30: {int(round(vs30))}"
+        ax.text(x_left + PROFILE_WIDTH_M / 2.0, profile_bottom_elev - 3.0, vs30_label, ha="center", va="top", fontsize=5.2, zorder=6)
 
         plotted_vs30_rows.append([
             survey_id,
@@ -385,30 +345,27 @@ def create_composite_figure(
     ax.set_xlim(PLOT_X_MIN, PLOT_X_MAX)
     ax.set_ylim(PLOT_Y_MIN, PLOT_Y_MAX)
     ax.set_ylabel("Elevation (m)")
+    ax.set_title(title_text, fontsize=13, pad=14)
     ax.xaxis.set_ticks_position("top")
     ax.xaxis.set_label_position("top")
     ax.set_xlabel("Chainage (m)")
     ax.set_xticks(np.arange(10, 95, 5))
     ax.tick_params(axis="x", which="both", direction="out", top=True, bottom=False)
-    ax.tick_params(axis="y", which="both", direction="out")
+    ax.tick_params(axis="y", which="major", direction="out", left=True, right=True)
+    ax.tick_params(axis="y", which="minor", direction="out", left=True, right=True, length=3)
     ax.yaxis.set_major_locator(MultipleLocator(10))
+    ax.yaxis.set_minor_locator(MultipleLocator(5))
 
     ax.text(PLOT_X_MAX - 0.3, PLOT_Y_MIN + 1.0, "Profile x-scale: Vs (km/s)", ha="right", va="bottom", fontsize=8)
 
     legend_handles = [
-        Line2D([], [], color="black", lw=1.5, label="Topography"),
+        Line2D([], [], color="black", lw=2.4, label="Topography"),
         Line2D([], [], color="black", lw=1.2, linestyle="--", label="Base of dam"),
+        Line2D([], [], color="red", lw=1.0, label="1D Vs profiles"),
         Patch(facecolor=BETWEEN_FILL_COLOR, edgecolor="none", label="Dam"),
         Patch(facecolor=BELOW_DAM_FILL_COLOR, edgecolor="none", label="Local geology"),
     ]
-    ax.legend(
-        handles=legend_handles,
-        loc="upper center",
-        bbox_to_anchor=(0.5, -0.08),
-        ncol=4,
-        frameon=False,
-        fontsize=9,
-    )
+    ax.legend(handles=legend_handles, loc="upper center", bbox_to_anchor=(0.5, -0.08), ncol=5, frameon=False, fontsize=9)
 
     plt.tight_layout()
     plt.subplots_adjust(bottom=0.16)
@@ -425,62 +382,35 @@ def create_composite_figure(
     summary_out = output_base.with_name(output_base.name + "_vs30_summary.csv")
     with summary_out.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow([
-            "ID",
-            "Filename",
-            "Chainage",
-            "SurfaceElevation",
-            "DamToeElevation",
-            "Vs30_m_s",
-            "Comment",
-        ])
+        writer.writerow(["ID", "Filename", "Chainage", "SurfaceElevation", "DamToeElevation", "Vs30_m_s", "Comment"])
         writer.writerows(plotted_vs30_rows)
     print(f"Saved Vs30 summary CSV: {summary_out}")
 
 
-# -----------------------------------------------------------------------------
-# CLI
-# -----------------------------------------------------------------------------
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Create composite Chainage-Elevation figure with embedded 1D Vs profiles."
-    )
-    parser.add_argument(
-        "--sac-dir",
-        default=".",
-        help="Directory containing STEP3 .sac.txt files (default: current directory)",
-    )
-    parser.add_argument(
-        "--summary-csv",
-        default="starting_depth_L1_dam_toe_detailed.csv",
-        help="Path to starting depth / dam toe summary CSV",
-    )
-    parser.add_argument(
-        "--topography-csv",
-        default="SL1_topography.csv",
-        help="Path to topography CSV",
-    )
-    parser.add_argument(
-        "--dam-projection-csv",
-        default="Dam_tam_projection.csv",
-        help="Path to dam toe projection CSV",
-    )
-    parser.add_argument(
-        "--output-base",
-        default="composite_vs_section",
-        help="Output basename without extension",
-    )
+    parser = argparse.ArgumentParser(description="Create composite Chainage-Elevation figure with embedded 1D Vs profiles.")
+    parser.add_argument("--sac-dir", default=".", help="Directory containing STEP3 .sac.txt files (default: current directory)")
+    parser.add_argument("--summary-csv", default="starting_depth_L1_dam_toe_detailed.csv", help="Path to starting depth / dam toe summary CSV")
+    parser.add_argument("--topography-csv", default="SL1_topography.csv", help="Path to topography CSV")
+    parser.add_argument("--dam-projection-csv", default="Dam_tam_projection.csv", help="Path to dam toe projection CSV")
+    parser.add_argument("--output-base", default="composite_vs_section", help="Output basename without extension")
+    parser.add_argument("--title", default=None, help="Optional figure title. If omitted, you will be prompted.")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    title_text = args.title if args.title is not None else input("Enter figure title: ").strip()
+    if not title_text:
+        title_text = "Composite Vs Section"
+
     create_composite_figure(
         sac_dir=Path(args.sac_dir),
         summary_csv=Path(args.summary_csv),
         topography_csv=Path(args.topography_csv),
         dam_projection_csv=Path(args.dam_projection_csv),
         output_base=Path(args.output_base),
+        title_text=title_text,
     )
 
 
